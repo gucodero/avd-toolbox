@@ -6,10 +6,12 @@ cd "$(dirname "$0")/.."
 APP="build/AVD Toolbox.app"
 swift build -c release
 
-if [ ! -f Resources/AppIcon.icns ]; then
-  swift scripts/make-icon.swift Resources/AppIcon.icns
-  iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns
-  rm -rf Resources/AppIcon.iconset
+# Regenera el icono si falta o si cambió el script que lo dibuja
+if [ ! -f Resources/AppIcon.icns ] || [ scripts/make-icon.swift -nt Resources/AppIcon.icns ]; then
+  ICONSET="$(mktemp -d)/AppIcon.iconset"
+  swift scripts/make-icon.swift "$ICONSET" Resources/AppIcon.png
+  iconutil -c icns "$ICONSET" -o Resources/AppIcon.icns
+  rm -rf "$(dirname "$ICONSET")"
 fi
 
 rm -rf "$APP"

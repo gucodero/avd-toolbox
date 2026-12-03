@@ -3,6 +3,7 @@ package com.gucodero.avdtoolbox.app
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.gucodero.avdtoolbox.core.AppLog
 import com.gucodero.avdtoolbox.core.Avd
 import com.gucodero.avdtoolbox.core.AvdEdit
 import com.gucodero.avdtoolbox.core.AvdFiles
@@ -87,6 +88,9 @@ class AvdStore(
     private val launched = mutableMapOf<String, Process>()
 
     init {
+        val windows = platform.windows
+        if (placement.enabled && windows != null && windows.needsPermission && !windows.isTrusted()) needsPermission = true
+        AppLog.write("Accesibilidad: ${windows?.let { if (!it.needsPermission || it.isTrusted()) "concedido" else "falta" } ?: "no aplica"}")
         scope.launch {
             while (isActive) {
                 refresh()

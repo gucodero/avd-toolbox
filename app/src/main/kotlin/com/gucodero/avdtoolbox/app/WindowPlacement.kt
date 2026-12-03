@@ -1,9 +1,11 @@
 package com.gucodero.avdtoolbox.app
 
+import com.gucodero.avdtoolbox.core.AppLog
 import com.gucodero.avdtoolbox.core.RunningInfo
 import com.gucodero.avdtoolbox.core.Scanner
 import com.gucodero.avdtoolbox.platform.WindowControl
 import com.gucodero.avdtoolbox.platform.WindowFrame
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,7 +29,9 @@ class WindowPlacement(
     private val onNeedsPermission: () -> Unit,
 ) {
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val scope = CoroutineScope(
+        SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> AppLog.write("Error en WindowPlacement", e) },
+    )
 
     private val saved: MutableMap<String, WindowFrame> = prefs.loadPositions().toMutableMap()
 
@@ -35,7 +39,7 @@ class WindowPlacement(
      * Emuladores ya gestionados. Si `protect` es true, la restauración no se pudo hacer y solo guardamos
      * cuando el usuario mueve la ventana (para no pisar la posición recordada).
      */
-    private data class Tracked(val pid: Long, var protect: Boolean, var baseline: WindowFrame?, var since: Long = now())
+    private data class Tracked(val pid: Long, var protect: Boolean, var baseline: WindowFrame?)
 
     private val tracked = mutableMapOf<String, Tracked>()
     private val restoring = mutableSetOf<Long>()
@@ -68,17 +72,17 @@ class WindowPlacement(
                     // Ya gestionado: guardamos la posición actual si cambió.
                     val frame = control.mainWindowFrame(info.pid) ?: continue
                     if (t.protect) {
-                        // Primera posición vista: es donde la puso el emulador, no el usuario.
+                        // La referencia es donde dejó la ventana el emulador al abrirse (ya estabilizada):
+                        // la posición guardada solo se reemplaza cuando el usuario la mueve de ahí.
                         val baseline = t.baseline
-                        if (baseline == null) { t.baseline = frame; t.since = now(); continue }
+                        if (baseline == null) { t.baseline = frame; continue }
                         if (baseline.x == frame.x && baseline.y == frame.y) continue
-                        // El emulador se recoloca solo al arrancar: esos movimientos no cuentan.
-                        if (now() - t.since < 6_000) { t.baseline = frame; continue }
                         t.protect = false
                     }
                     if (saved[avd] != frame) {
                         saved[avd] = frame
                         prefs.savePosition(avd, frame)
+                        AppLog.write("Posición guardada de $avd: $frame")
                     }
                 } else if (info.pid !in restoring) {
                     restoring += info.pid
@@ -90,10 +94,12 @@ class WindowPlacement(
 
     private suspend fun restore(control: WindowControl, avd: String, pid: Long) {
         var restored = false
+        var baseline: WindowFrame? = null
         try {
             val target = saved[avd] ?: return
-            if (!control.isVisibleOnSomeScreen(target)) return
-            if (control.needsPermission && !control.isTrusted()) { onNeedsPermission(); return }
+            // Solo los emuladores recién abiertos: si ya estaba abierto al iniciar la app, se respeta
+            // dónde está ahora (y esa pasa a ser su posición guardada).
+            if (startedSecondsAgo(pid) > RECENT_SECONDS) return
 
             // Esperar a que aparezca la ventana (hasta ~90 s: el arranque puede tardar).
             var appeared = false
@@ -103,30 +109,50 @@ class WindowPlacement(
                 delay(250)
             }
             if (!appeared) return
+            // El emulador se recoloca él mismo justo después de mostrarse.
+            delay(1_500)
+            baseline = control.mainWindowFrame(pid)
 
-            // El emulador se recoloca él mismo justo después de mostrarse: reintentamos hasta que se quede.
-            delay(600)
+            if (!control.isVisibleOnSomeScreen(target)) {
+                AppLog.write("No se restaura $avd: $target ya no cae en ninguna pantalla")
+                return
+            }
+            if (control.needsPermission && !control.isTrusted()) {
+                AppLog.write("No se restaura $avd: falta el permiso de Accesibilidad")
+                onNeedsPermission()
+                return
+            }
+            // Reintentamos hasta que se quede (a veces el emulador la vuelve a mover).
             repeat(5) {
                 control.move(pid, target.x, target.y)
                 delay(700)
                 val now = control.mainWindowFrame(pid)
                 if (now != null && abs(now.x - target.x) < 4 && abs(now.y - target.y) < 4) {
                     restored = true
+                    AppLog.write("Restaurado $avd en $target")
                     return
                 }
             }
+            AppLog.write("No se pudo mover $avd a $target")
         } finally {
             restoring -= pid
             // El pid puede haber cambiado mientras tanto (en Windows primero vemos el lanzador).
             if (currentPids[avd] == pid) {
-                // Si no se restauró, tomamos la posición actual como referencia para no sobrescribir lo guardado.
-                val protect = !restored && saved[avd] != null
-                tracked[avd] = Tracked(pid, protect, if (protect) control.mainWindowFrame(pid) else null)
+                // Si había una posición guardada y no se pudo restaurar, no la pisamos con la posición inicial
+                // del emulador: se reemplaza solo cuando el usuario mueve la ventana.
+                val protect = !restored && saved[avd] != null && startedSecondsAgo(pid) <= RECENT_SECONDS + 120
+                tracked[avd] = Tracked(pid, protect, if (protect) baseline ?: control.mainWindowFrame(pid) else null)
             }
         }
     }
 
+    private fun startedSecondsAgo(pid: Long): Long =
+        ProcessHandle.of(pid).flatMap { it.info().startInstant() }
+            .map { java.time.Duration.between(it, java.time.Instant.now()).seconds }
+            .orElse(0)
+
     private companion object {
-        fun now() = System.currentTimeMillis()
+        /** Un emulador abierto hace menos de esto se considera recién abierto (el arranque puede tardar). */
+        const val RECENT_SECONDS = 120L
     }
 }

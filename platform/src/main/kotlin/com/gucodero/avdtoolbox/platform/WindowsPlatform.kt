@@ -1,5 +1,6 @@
 package com.gucodero.avdtoolbox.platform
 
+import com.gucodero.avdtoolbox.core.AppLog
 import com.gucodero.avdtoolbox.core.Shell
 import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.User32
@@ -26,7 +27,9 @@ internal class WindowsPlatform : DesktopPlatform {
         DesktopPlatform.installedExecutable?.let { WindowsRunKey(it) }
     }
 
-    override val windows: WindowControl? by lazy { runCatching { WindowsWindowControl() }.getOrNull() }
+    override val windows: WindowControl? by lazy {
+        runCatching { WindowsWindowControl() }.onFailure { AppLog.write("No se pudo cargar el control de ventanas", it) }.getOrNull()
+    }
 
     override val windowsUnavailableReason: String? get() = if (windows == null) "No se pudo cargar user32." else null
 }

@@ -1,6 +1,7 @@
 package com.gucodero.avdtoolbox.platform
 
 import com.gucodero.avdtoolbox.core.Host
+import com.gucodero.avdtoolbox.core.AppLog
 import com.gucodero.avdtoolbox.core.Shell
 import com.sun.jna.Library
 import com.sun.jna.Memory
@@ -29,7 +30,9 @@ internal class MacPlatform : DesktopPlatform {
         MacLaunchAgent(bundle ?: exe)
     }
 
-    override val windows: WindowControl? by lazy { runCatching { MacWindowControl() }.getOrNull() }
+    override val windows: WindowControl? by lazy {
+        runCatching { MacWindowControl() }.onFailure { AppLog.write("No se pudo cargar el control de ventanas", it) }.getOrNull()
+    }
 
     override val windowsUnavailableReason: String? get() = if (windows == null) "No se pudo cargar la API de ventanas de macOS." else null
 }

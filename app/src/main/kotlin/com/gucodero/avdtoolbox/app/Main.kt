@@ -41,6 +41,7 @@ import com.gucodero.avdtoolbox.app.ui.EditDeviceScreen
 import com.gucodero.avdtoolbox.app.ui.PlayGreen
 import com.gucodero.avdtoolbox.app.ui.Route
 import com.gucodero.avdtoolbox.app.ui.SettingsScreen
+import com.gucodero.avdtoolbox.core.AppLog
 import com.gucodero.avdtoolbox.core.Host
 import com.gucodero.avdtoolbox.core.Os
 import com.kdroid.composetray.tray.api.ExperimentalTrayAppApi
@@ -68,7 +69,10 @@ fun main() {
     SingleInstanceManager.configuration = SingleInstanceManager.Configuration(lockIdentifier = "com.gucodero.avdtoolbox")
     if (!SingleInstanceManager.isSingleInstance(onRestoreRequest = { showRequests.tryEmit(Unit) })) exitProcess(0)
 
+    Thread.setDefaultUncaughtExceptionHandler { t, e -> AppLog.write("Error no controlado en ${t.name}", e) }
+    AppLog.write("Inicio de AVD Toolbox ${System.getProperty("jpackage.app-version") ?: "(desarrollo)"}")
     val store = AvdStore()
+    AppLog.write("Control de ventanas: ${store.platform.windows?.javaClass?.simpleName ?: "no disponible"}")
 
     application {
         // AVDTOOLBOX_OPEN=1 abre el panel al iniciar (útil al desarrollar).

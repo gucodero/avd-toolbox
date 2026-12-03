@@ -79,8 +79,12 @@ fun main() {
         LaunchedEffect(Unit) { showRequests.collect { trayState.show() } }
 
         val count = store.runningCount
+        // Se consulta una sola vez aquí (la librería lo recuerda y escucha los cambios). Dentro del ícono no:
+        // cada redibujo crea una escena nueva y repetiría la llamada nativa, que espera al hilo principal de
+        // macOS desde el EDT y puede bloquearse con AppKit (p. ej. durante una consulta de accesibilidad).
+        val menuBarDark = isMenuBarInDarkMode()
         TrayApp(
-            iconContent = { TrayIcon(count) },
+            iconContent = { TrayIcon(count, menuBarDark) },
             tooltip = if (count > 0) "AVD Toolbox · $count en ejecución" else "AVD Toolbox",
             state = trayState,
             windowSize = DpSize(380.dp, 540.dp),
@@ -109,8 +113,8 @@ fun main() {
 
 /** Ícono de la bandeja: un teléfono y, si hay emuladores abiertos, cuántos. */
 @Composable
-private fun TrayIcon(count: Int) {
-    val color = if (isMenuBarInDarkMode()) Color.White else Color.Black
+private fun TrayIcon(count: Int, menuBarDark: Boolean) {
+    val color = if (menuBarDark) Color.White else Color.Black
     Box(Modifier.fillMaxSize()) {
         Image(
             Icons.Outlined.PhoneAndroid, null,
